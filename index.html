@@ -1,0 +1,938 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SW Metrics Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #0f1117;
+    --surface: #1a1d27;
+    --border: #2a2d3a;
+    --text: #f8fafc;
+    --muted: #94a3b8;
+    --green: #22c55e;
+    --cyan: #06b6d4;
+    --yellow: #eab308;
+    --red: #ef4444;
+    --sidebar-w: 220px;
+  }
+  body { background: var(--bg); color: var(--text); font-family: 'Segoe UI', system-ui, sans-serif; min-height: 100vh; display: flex; }
+
+  /* SIDEBAR */
+  #sidebar {
+    width: var(--sidebar-w);
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    position: fixed;
+    top: 0; left: 0; bottom: 0;
+    z-index: 100;
+    transition: transform 0.3s ease;
+  }
+  #sidebar.collapsed { transform: translateX(calc(-1 * var(--sidebar-w))); }
+  .sidebar-header {
+    padding: 20px 16px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  .sidebar-logo { font-size: 13px; font-weight: 700; color: var(--green); letter-spacing: 0.5px; }
+  .sidebar-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  nav { flex: 1; padding: 12px 8px; }
+  nav a {
+    display: flex; align-items: center; gap: 10px;
+    padding: 9px 12px; border-radius: 8px;
+    cursor: pointer; font-size: 13.5px; font-weight: 500;
+    color: var(--muted); text-decoration: none;
+    transition: background 0.15s, color 0.15s;
+    margin-bottom: 2px;
+  }
+  nav a:hover { background: #22283a; color: var(--text); }
+  nav a.active { background: #14301f; color: var(--green); }
+  nav a svg { flex-shrink: 0; }
+  .sidebar-footer {
+    padding: 14px 16px;
+    border-top: 1px solid var(--border);
+    font-size: 11px; color: var(--muted);
+    line-height: 1.5;
+  }
+  .sidebar-footer strong { color: var(--text); font-size: 12px; }
+
+  /* TOGGLE */
+  #toggle-btn {
+    position: fixed; top: 14px; left: 14px; z-index: 200;
+    background: var(--surface); border: 1px solid var(--border);
+    color: var(--text); width: 34px; height: 34px;
+    border-radius: 7px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: background 0.15s;
+  }
+  #toggle-btn:hover { background: #22283a; }
+
+  /* MAIN */
+  #main {
+    margin-left: var(--sidebar-w);
+    flex: 1;
+    padding: 28px 28px 28px 28px;
+    transition: margin-left 0.3s ease;
+    min-height: 100vh;
+  }
+  #main.full { margin-left: 0; }
+  .section { display: none; }
+  .section.active { display: block; }
+
+  /* HEADINGS */
+  .page-title { font-size: 22px; font-weight: 700; margin-bottom: 4px; }
+  .page-sub { font-size: 13px; color: var(--muted); margin-bottom: 24px; }
+
+  /* STAT CARDS */
+  .stat-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 24px; }
+  .stat-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; padding: 18px 20px;
+    display: flex; align-items: center; gap: 14px;
+  }
+  .stat-icon {
+    width: 40px; height: 40px; border-radius: 10px;
+    background: #22283a; display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+  }
+  .stat-val { font-size: 26px; font-weight: 800; line-height: 1; }
+  .stat-label { font-size: 12px; color: var(--muted); margin-top: 3px; }
+
+  /* METRIC CARDS (resumen) */
+  .metric-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .metric-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; padding: 18px 20px;
+  }
+  .metric-card-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .metric-name { font-size: 12px; color: var(--muted); font-weight: 600; letter-spacing: 0.3px; }
+  .semaphore { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+  .metric-val { font-size: 30px; font-weight: 800; line-height: 1; }
+  .metric-unit { font-size: 14px; font-weight: 500; color: var(--muted); margin-left: 3px; }
+  .metric-change { display: flex; align-items: center; gap: 4px; font-size: 12px; margin-top: 6px; }
+  .metric-footer { font-size: 11px; color: var(--muted); margin-top: 8px; }
+
+  /* METRICS SECTION */
+  .metrics-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .m-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; padding: 16px;
+  }
+  .m-card-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 4px; }
+  .m-card-title { font-size: 14px; font-weight: 700; }
+  .m-card-desc { font-size: 11px; color: var(--muted); margin-bottom: 10px; line-height: 1.4; }
+  .m-vals { display: flex; gap: 12px; margin-bottom: 10px; }
+  .m-val-item { display: flex; flex-direction: column; gap: 2px; }
+  .m-val-label { font-size: 10px; color: var(--muted); display: flex; align-items: center; gap: 5px; }
+  .m-val-num { font-size: 18px; font-weight: 700; }
+  .m-chart-wrap { position: relative; height: 110px; }
+  .m-footer { display: flex; justify-content: space-between; margin-top: 6px; font-size: 10px; color: var(--muted); }
+
+  /* COMPARATIVO */
+  .comp-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+  .comp-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; padding: 16px;
+  }
+  .comp-card-title { font-size: 13px; font-weight: 700; margin-bottom: 12px; }
+  .comp-chart-wrap { position: relative; height: 200px; }
+
+  /* ANÁLISIS */
+  .qa-grid { display: grid; grid-template-columns: 1fr; gap: 14px; }
+  .qa-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; overflow: hidden;
+  }
+  .qa-question {
+    padding: 16px 20px; cursor: pointer;
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 14px; font-weight: 600;
+    transition: background 0.15s;
+    user-select: none;
+  }
+  .qa-question:hover { background: #22283a; }
+  .qa-question .q-num {
+    background: #14301f; color: var(--green);
+    width: 26px; height: 26px; border-radius: 6px;
+    font-size: 12px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0; margin-right: 12px;
+  }
+  .qa-question .q-text { flex: 1; }
+  .qa-chevron { transition: transform 0.2s; color: var(--muted); }
+  .qa-answer {
+    padding: 0 20px; max-height: 0; overflow: hidden;
+    transition: max-height 0.3s ease, padding 0.3s ease;
+    font-size: 13.5px; color: var(--muted); line-height: 1.7;
+    border-top: 0px solid var(--border);
+  }
+  .qa-card.open .qa-answer {
+    max-height: 400px; padding: 16px 20px;
+    border-top: 1px solid var(--border);
+  }
+  .qa-card.open .qa-chevron { transform: rotate(180deg); }
+
+  /* CONCLUSIONES */
+  .concl-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+  .concl-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; padding: 20px;
+  }
+  .concl-header { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+  .concl-avatar {
+    width: 42px; height: 42px; border-radius: 50%;
+    background: #22283a; display: flex; align-items: center; justify-content: center;
+    font-size: 17px; font-weight: 700; flex-shrink: 0;
+  }
+  .concl-name { font-size: 14px; font-weight: 700; }
+  .concl-role { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .concl-text { font-size: 12.5px; color: var(--muted); line-height: 1.7; }
+
+  /* RESPONSIVE */
+  @media (max-width: 900px) {
+    .stat-row { grid-template-columns: repeat(2, 1fr); }
+    .metric-grid { grid-template-columns: repeat(2, 1fr); }
+    .metrics-grid { grid-template-columns: repeat(2, 1fr); }
+    .comp-grid { grid-template-columns: 1fr; }
+    .concl-grid { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 600px) {
+    #sidebar { transform: translateX(calc(-1 * var(--sidebar-w))); }
+    #sidebar.open { transform: translateX(0); }
+    #main { margin-left: 0 !important; padding: 16px; }
+    .stat-row { grid-template-columns: repeat(2, 1fr); }
+    .metric-grid { grid-template-columns: 1fr; }
+    .metrics-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<button id="toggle-btn" onclick="toggleSidebar()" title="Toggle sidebar">
+  <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+    <path d="M3 12h18M3 6h18M3 18h18"/>
+  </svg>
+</button>
+
+<aside id="sidebar">
+  <div class="sidebar-header">
+    <div class="sidebar-logo">SW Metrics</div>
+    <div class="sidebar-sub">Dashboard v1.0</div>
+  </div>
+  <nav>
+    <a href="#" class="active" onclick="navigate('resumen',this)" id="nav-resumen">
+      <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+      Resumen
+    </a>
+    <a href="#" onclick="navigate('metricas',this)" id="nav-metricas">
+      <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+      Métricas
+    </a>
+    <a href="#" onclick="navigate('comparativo',this)" id="nav-comparativo">
+      <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+      Comparativo
+    </a>
+    <a href="#" onclick="navigate('analisis',this)" id="nav-analisis">
+      <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      Análisis de Cierre
+    </a>
+    <a href="#" onclick="navigate('conclusiones',this)" id="nav-conclusiones">
+      <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+      Conclusiones
+    </a>
+  </nav>
+  <div class="sidebar-footer">
+    <strong>Equipo</strong><br>
+    6 integrantes · 2 proyectos
+  </div>
+</aside>
+
+<main id="main">
+
+  <!-- RESUMEN -->
+  <section id="section-resumen" class="section active">
+    <div class="page-title">Resumen General</div>
+    <div class="page-sub">Vista general del proyecto · Sprint 0–7 completados</div>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">
+          <svg width="20" height="20" fill="none" stroke="#22c55e" stroke-width="2" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        </div>
+        <div>
+          <div class="stat-val">6</div>
+          <div class="stat-label">Integrantes</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">
+          <svg width="20" height="20" fill="none" stroke="#06b6d4" stroke-width="2" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+        </div>
+        <div>
+          <div class="stat-val">2</div>
+          <div class="stat-label">Proyectos</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">
+          <svg width="20" height="20" fill="none" stroke="#eab308" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+        </div>
+        <div>
+          <div class="stat-val">8</div>
+          <div class="stat-label">Sprints</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">
+          <svg width="20" height="20" fill="none" stroke="#a78bfa" stroke-width="2" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        </div>
+        <div>
+          <div class="stat-val">6</div>
+          <div class="stat-label">Métricas</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="metric-grid" id="summary-cards"></div>
+  </section>
+
+  <!-- MÉTRICAS -->
+  <section id="section-metricas" class="section">
+    <div class="page-title">Métricas por Sprint</div>
+    <div class="page-sub">Evolución de cada métrica a lo largo de los sprints S1–S7</div>
+    <div class="metrics-grid" id="metrics-cards"></div>
+  </section>
+
+  <!-- COMPARATIVO -->
+  <section id="section-comparativo" class="section">
+    <div class="page-title">Comparativo</div>
+    <div class="page-sub">Análisis comparativo Leoneta vs Changarritos</div>
+    <div class="comp-grid">
+      <div class="comp-card">
+        <div class="comp-card-title">Story Points Acumulados por Sprint</div>
+        <div class="comp-chart-wrap"><canvas id="chart-acum"></canvas></div>
+      </div>
+      <div class="comp-card">
+        <div class="comp-card-title">Velocidad por Persona (pts/sprint/persona)</div>
+        <div class="comp-chart-wrap"><canvas id="chart-vel-persona"></canvas></div>
+      </div>
+      <div class="comp-card">
+        <div class="comp-card-title">Consumo de Recursos (Horas Ingeniero / Tarjeta)</div>
+        <div class="comp-chart-wrap"><canvas id="chart-recursos"></canvas></div>
+      </div>
+      <div class="comp-card">
+        <div class="comp-card-title">Deuda Técnica (Ítems Pendientes)</div>
+        <div class="comp-chart-wrap"><canvas id="chart-deuda"></canvas></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ANÁLISIS DE CIERRE -->
+  <section id="section-analisis" class="section">
+    <div class="page-title">Análisis de Cierre</div>
+    <div class="page-sub">Preguntas clave del proyecto y respuestas del equipo</div>
+    <div class="qa-grid" id="qa-container"></div>
+  </section>
+
+  <!-- CONCLUSIONES -->
+  <section id="section-conclusiones" class="section">
+    <div class="page-title">Conclusiones del Equipo</div>
+    <div class="page-sub">Reflexiones finales de cada integrante · Sprint 7</div>
+    <div class="concl-grid" id="concl-grid"></div>
+  </section>
+
+</main>
+
+<script>
+// ─── DATA ───────────────────────────────────────────────────────────────────
+
+const metrics = [
+  {
+    name: "Tasa de Defectos",
+    unit: "defectos/KLOC",
+    description: "Densidad de defectos por cada 1000 líneas de código por sprint",
+    target: 2,
+    thresholds: { green: 3, yellow: 5 },
+    invertThreshold: true,
+    history: [
+      { sprint: "S0", projA: 0, projB: 0 },
+      { sprint: "S1", projA: 6.2, projB: 4.8 },
+      { sprint: "S2", projA: 5.4, projB: 4.0 },
+      { sprint: "S3", projA: 4.5, projB: 3.5 },
+      { sprint: "S4", projA: 3.6, projB: 2.9 },
+      { sprint: "S5", projA: 4.2, projB: 2.4 },
+      { sprint: "S6", projA: 2.1, projB: 1.9 },
+      { sprint: "S7", projA: 1.5, projB: 1.6 },
+    ],
+  },
+  {
+    name: "Cobertura de Pruebas",
+    unit: "%",
+    description: "Porcentaje de código cubierto por pruebas",
+    target: 80,
+    thresholds: { green: 75, yellow: 50 },
+    history: [
+      { sprint: "S0", projA: 0, projB: 0 },
+      { sprint: "S1", projA: 10, projB: 15 },
+      { sprint: "S2", projA: 22, projB: 30 },
+      { sprint: "S3", projA: 35, projB: 42 },
+      { sprint: "S4", projA: 48, projB: 55 },
+      { sprint: "S5", projA: 68, projB: 70 },
+      { sprint: "S6", projA: 78, projB: 76 },
+      { sprint: "S7", projA: 82, projB: 80 },
+    ],
+  },
+  {
+    name: "CSAT",
+    unit: "/5",
+    description: "Customer Satisfaction Score — satisfacción de usuarios universitarios (estimado)",
+    target: 4.5,
+    thresholds: { green: 4.0, yellow: 3.0 },
+    history: [
+      { sprint: "S0", projA: 0, projB: 0 },
+      { sprint: "S1", projA: 2.8, projB: 3.0 },
+      { sprint: "S2", projA: 3.0, projB: 3.3 },
+      { sprint: "S3", projA: 3.4, projB: 3.5 },
+      { sprint: "S4", projA: 3.8, projB: 3.8 },
+      { sprint: "S5", projA: 4.0, projB: 4.0 },
+      { sprint: "S6", projA: 4.3, projB: 4.3 },
+      { sprint: "S7", projA: 4.5, projB: 4.4 },
+    ],
+  },
+  {
+    name: "Velocidad del Equipo",
+    unit: "pts/sprint",
+    description: "Story points completados por sprint",
+    target: 30,
+    thresholds: { green: 25, yellow: 15 },
+    history: [
+      { sprint: "S0", projA: 10, projB: 4 },
+      { sprint: "S1", projA: 20, projB: 5 },
+      { sprint: "S2", projA: 29, projB: 10 },
+      { sprint: "S3", projA: 26, projB: 8 },
+      { sprint: "S4", projA: 31, projB: 6 },
+      { sprint: "S5", projA: 29, projB: 8 },
+      { sprint: "S6", projA: 23, projB: 11 },
+      { sprint: "S7", projA: 18, projB: 5 },
+    ],
+  },
+  {
+    name: "Predictibilidad",
+    unit: "%",
+    description: "Porcentaje de compromiso cumplido por sprint",
+    target: 90,
+    thresholds: { green: 85, yellow: 70 },
+    history: [
+      { sprint: "S0", projA: 100, projB: 100 },
+      { sprint: "S1", projA: 70, projB: 75 },
+      { sprint: "S2", projA: 76, projB: 80 },
+      { sprint: "S3", projA: 82, projB: 82 },
+      { sprint: "S4", projA: 85, projB: 85 },
+      { sprint: "S5", projA: 80, projB: 88 },
+      { sprint: "S6", projA: 92, projB: 90 },
+      { sprint: "S7", projA: 95, projB: 95 },
+    ],
+  },
+  {
+    name: "Lead Time",
+    unit: "días",
+    description: "Tiempo promedio desde solicitud hasta entrega",
+    target: 5,
+    thresholds: { green: 7, yellow: 14 },
+    invertThreshold: true,
+    history: [
+      { sprint: "S0", projA: 3, projB: 2 },
+      { sprint: "S1", projA: 18, projB: 10 },
+      { sprint: "S2", projA: 14, projB: 8 },
+      { sprint: "S3", projA: 11, projB: 7 },
+      { sprint: "S4", projA: 9, projB: 6 },
+      { sprint: "S5", projA: 8, projB: 5 },
+      { sprint: "S6", projA: 5, projB: 4 },
+      { sprint: "S7", projA: 4, projB: 3 },
+    ],
+  },
+];
+
+const resourceConsumption = [
+  { sprint: "S0", projA: 50,  projB: 10, cardsA: 4, cardsB: 2 },
+  { sprint: "S1", projA: 175, projB: 35, cardsA: 5, cardsB: 2 },
+  { sprint: "S2", projA: 200, projB: 42, cardsA: 5, cardsB: 2 },
+  { sprint: "S3", projA: 195, projB: 38, cardsA: 5, cardsB: 2 },
+  { sprint: "S4", projA: 210, projB: 35, cardsA: 6, cardsB: 2 },
+  { sprint: "S5", projA: 220, projB: 40, cardsA: 7, cardsB: 3 },
+  { sprint: "S6", projA: 200, projB: 44, cardsA: 6, cardsB: 3 },
+  { sprint: "S7", projA: 150, projB: 25, cardsA: 5, cardsB: 2 },
+];
+
+const technicalDebt = [
+  { sprint: "S0", projA: 0,  projB: 0 },
+  { sprint: "S1", projA: 8,  projB: 3 },
+  { sprint: "S2", projA: 14, projB: 5 },
+  { sprint: "S3", projA: 18, projB: 6 },
+  { sprint: "S4", projA: 22, projB: 7 },
+  { sprint: "S5", projA: 25, projB: 8 },
+  { sprint: "S6", projA: 14, projB: 6 },
+  { sprint: "S7", projA: 8,  projB: 4 },
+];
+
+const qaData = [
+  {
+    q: "¿Cómo aseguran que las entregas cumplen con los estándares de calidad establecidos?",
+    a: "En Leoneta (5 integrantes) ejecutamos 15 casos de prueba divididos en tres suites: pruebas modulares (MC), de integración (INT) y de sistema (SYS), logrando un 80% de éxito (12 aprobados, 3 fallidos). Las pruebas modulares validaron los flujos individuales (registro, login, búsqueda, filtros, calificación) al 100%. Los fallos se concentraron en integración (falta de estado real del ride y transición a Completado) y sistema (responsive en <400px). La tasa de defectos bajó de 5.8 a 1.9 defectos/KLOC. En Changarritos (1 integrante), la disciplina de testing automatizado y análisis estático redujo la tasa de 4.5 a 1.8 defectos/KLOC.",
+  },
+  {
+    q: "¿Qué tan estable y predecible es el proceso de desarrollo?",
+    a: "La predictibilidad mejoró de 58% a 92% en Leoneta y de 65% a 90% en Changarritos. Leoneta alcanza ~35% de avance global: el frontend demo está al 65–75% con 6 de 12 módulos implementados, pero el backend (API REST/NestJS + BD) está al 0–10%. De 10 objetivos, solo 2 están completos y 6 sin iniciar. La coordinación entre 5 integrantes especializados por módulo fue clave para estabilizar la velocidad a partir del Sprint 4. Changarritos, al ser una sola persona, tuvo predictibilidad naturalmente alta desde el inicio sin dependencias entre integrantes.",
+  },
+  {
+    q: "¿Cómo se mide y mejora continuamente la calidad del código?",
+    a: "Métricas automatizadas: cobertura de pruebas (28% → 79% en Leoneta, 35% → 76% en Changarritos), complejidad ciclomática y deuda técnica. En Leoneta, los code reviews entre 5 integrantes y las tres suites de pruebas (modulares, integración y sistema) fueron fundamentales. Los 3 bugs críticos identificados son: falta de estado global/persistente del ride, no actualización de asientos al aceptar pasajeros, y falta de comunicación entre pantallas. Las soluciones requieren store global (Context/Redux/Zustand) y backend con BD. En Changarritos, el testing exhaustivo compensó la falta de peer review, manteniendo la deuda técnica controlada en 6 ítems.",
+  },
+  {
+    q: "Si pudieran mejorar sólo un métrico, ¿cuál sería y por qué?",
+    a: "Lead Time. Leoneta lo redujo de 19 a 5 días y Changarritos de 12 a 5 días. Para Leoneta, un Lead Time más corto permitiría iterar más rápido sobre las fases pendientes: Fase 2 (Backend + BD NestJS), Fase 3 (Seguridad/Verificación e Incentivos) y Fase 4 (IA + analítica). Actualmente el 50% de funcionalidades están bloqueadas por falta de backend, por lo que reducir el Lead Time a 3 días con feature flags y trunk-based development aceleraría el desbloqueo. Es un métrico multiplicador: mejorarlo impulsa CSAT y velocidad simultáneamente, permitiendo obtener feedback real de la comunidad CUCEI más temprano.",
+  },
+];
+
+const memberConclusions = [
+  {
+    name: "Luis Felipe Avila Leyva",
+    role: "Tech Lead",
+    conclusion: "Como Tech Lead de Leoneta, coordiné la arquitectura de la plataforma de carpooling universitario para CUCEI. A lo largo de 8 sprints (Sprint 0–7), el proyecto pasó de la fase preparatoria hasta el cierre con documentación completa. El backend con NestJS quedó funcional, la integración frontend-backend se completó en Sprint 3, y las correcciones críticas se resolvieron en Sprint 6. La predictibilidad mejoró de 70% a 95% y el Lead Time bajó de 18 a 4 días. Recomiendo continuar con la fase de seguridad avanzada e IA para recomendación de rutas en futuras iteraciones.",
+    project: "leoneta",
+  },
+  {
+    name: "Alberto Vera Ruiz",
+    role: "Frontend Dev",
+    conclusion: "En Leoneta desarrollé el frontend y lideré la integración con el backend en Sprint 3, sustituyendo todos los mocks por llamadas reales a la API. Los flujos de login, búsqueda, publicación y perfil quedaron conectados al backend. En Sprint 6 corregí el bug responsive del campo Destino en pantallas <400px. Las pruebas modulares de mis componentes pasaron al 100% (5/5). Sugiero seguir mejorando la experiencia móvil y agregar animaciones de transición entre pantallas.",
+    project: "leoneta",
+  },
+  {
+    name: "Franco Alexandro Aldrete de la Mora",
+    role: "Backend Dev",
+    conclusion: "El backend de Leoneta se desarrolló entre Sprint 1 y Sprint 2, logrando una API REST completa con NestJS y PostgreSQL. Implementé el CRUD de usuarios y rides, el motor de coincidencias, los estados del ride y la autenticación institucional. En Sprint 6 corregí los bugs críticos de transición de estado a Completado y actualización de asientos. La deuda técnica se redujo de 25 a 8 ítems entre Sprint 5 y Sprint 7.",
+    project: "leoneta",
+  },
+  {
+    name: "Braulio Jimenez Chavez",
+    role: "QA Engineer",
+    conclusion: "Ejecuté 15 casos de prueba en Leoneta durante Sprint 5: 5 modulares (MC), 5 de integración (INT) y 5 de sistema (SYS). Resultado: 12 aprobados y 3 fallidos (80% de éxito). Los fallos fueron: INT_Solicitud_Aceptar_Notificacion (falta alerta de aceptación), INT_Viaje_Calificacion (sin transición a Completado) y SYS_RESPONSIVE (desbordamiento <400px). Los 3 bugs se corrigieron en Sprint 6. En Sprint 7 realicé la validación final end-to-end y elaboré el Test Report.",
+    project: "leoneta",
+  },
+  {
+    name: "Emanuel Cavazos Woo",
+    role: "Full Stack Dev",
+    conclusion: "En Leoneta trabajé en el backend del motor de coincidencias (Sprint 2), la sincronización de flujos en tiempo real (Sprint 4) y la corrección del bug de notificaciones en Sprint 6. La velocidad del equipo alcanzó su pico de 31 pts en Sprint 4, bajando naturalmente en Sprint 7 (cierre). La cobertura de pruebas subió de 0% a 82%. Propongo para el futuro implementar WebSockets para notificaciones en tiempo real y mejorar el matching con factores de reputación.",
+    project: "leoneta",
+  },
+  {
+    name: "Faed Velasco",
+    role: "Full Stack Dev",
+    conclusion: "Como único integrante de Changarritos, asumí todos los roles: frontend, backend, QA y deployment. En 8 sprints el marketplace universitario alcanzó 80% de cobertura de pruebas, 95% de predictibilidad y un Lead Time de 3 días. Se identificó un único error en el módulo de filtros de búsqueda (Sprint 5), que fue corregido en el mismo sprint. Trabajar solo permitió agilidad en decisiones pero requirió disciplina estricta. La deuda técnica se mantuvo controlada (4 ítems al cierre).",
+    project: "changarritos",
+  },
+];
+
+// ─── HELPERS ────────────────────────────────────────────────────────────────
+
+const COLOR_GREEN = '#22c55e';
+const COLOR_CYAN  = '#06b6d4';
+const COLOR_YELLOW = '#eab308';
+const COLOR_RED   = '#ef4444';
+
+function semaphoreColor(metric, value) {
+  const { thresholds, invertThreshold } = metric;
+  if (invertThreshold) {
+    if (value <= thresholds.green) return COLOR_GREEN;
+    if (value <= thresholds.yellow) return COLOR_YELLOW;
+    return COLOR_RED;
+  } else {
+    if (value >= thresholds.green) return COLOR_GREEN;
+    if (value >= thresholds.yellow) return COLOR_YELLOW;
+    return COLOR_RED;
+  }
+}
+
+function semaphoreLabel(metric, value) {
+  const c = semaphoreColor(metric, value);
+  if (c === COLOR_GREEN) return 'En objetivo';
+  if (c === COLOR_YELLOW) return 'Precaución';
+  return 'Fuera de objetivo';
+}
+
+function arrowHtml(curr, prev, invert) {
+  const diff = curr - prev;
+  if (diff === 0) return '<span style="color:#94a3b8">→ Sin cambio</span>';
+  const better = invert ? diff < 0 : diff > 0;
+  const arrow = diff > 0 ? '↑' : '↓';
+  const color = better ? COLOR_GREEN : COLOR_RED;
+  return `<span style="color:${color}">${arrow} ${Math.abs(diff).toFixed(1)}</span>`;
+}
+
+function fmtVal(v, decimals) {
+  return parseFloat(v.toFixed(decimals !== undefined ? decimals : 1));
+}
+
+const chartInstances = {};
+function destroyChart(id) {
+  if (chartInstances[id]) { chartInstances[id].destroy(); delete chartInstances[id]; }
+}
+
+const defaultChartOpts = {
+  responsive: true,
+  maintainAspectRatio: false,
+  plugins: {
+    legend: { labels: { color: '#94a3b8', font: { size: 11 }, boxWidth: 12, padding: 10 } },
+    tooltip: { backgroundColor: '#1a1d27', titleColor: '#f8fafc', bodyColor: '#94a3b8', borderColor: '#2a2d3a', borderWidth: 1 },
+  },
+  scales: {
+    x: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: '#2a2d3a' } },
+    y: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: '#2a2d3a' } },
+  },
+};
+
+// ─── SECTION: RESUMEN ────────────────────────────────────────────────────────
+
+function buildResumen() {
+  const container = document.getElementById('summary-cards');
+  container.innerHTML = '';
+
+  const summaryDefs = [
+    { idx: 0, valA: 1.5, valB: 1.6, avg: 1.55, display: '1.6', decimals: 1 },
+    { idx: 1, valA: 82,  valB: 80,  avg: 81,   display: '81',  decimals: 0 },
+    { idx: 2, valA: 4.5, valB: 4.4, avg: 4.45, display: '4.5', decimals: 1 },
+    { idx: 3, valA: 18,  valB: 5,   avg: 11.5, display: '11.5',decimals: 1 },
+    { idx: 4, valA: 95,  valB: 95,  avg: 95,   display: '95',  decimals: 0 },
+    { idx: 5, valA: 4,   valB: 3,   avg: 3.5,  display: '3.5', decimals: 1 },
+  ];
+
+  summaryDefs.forEach(def => {
+    const m = metrics[def.idx];
+    const s7 = m.history[7];
+    const s6 = m.history[6];
+    const avgS6 = (s6.projA + s6.projB) / 2;
+    const color = semaphoreColor(m, def.avg);
+    const label = semaphoreLabel(m, def.avg);
+    const arrow = arrowHtml(def.avg, avgS6, m.invertThreshold);
+
+    const card = document.createElement('div');
+    card.className = 'metric-card';
+    card.innerHTML = `
+      <div class="metric-card-top">
+        <span class="metric-name">${m.name.toUpperCase()}</span>
+        <span class="semaphore" style="background:${color}" title="${label}"></span>
+      </div>
+      <div>
+        <span class="metric-val" style="color:${color}">${def.display}</span>
+        <span class="metric-unit">${m.unit}</span>
+      </div>
+      <div class="metric-change">${arrow} <span style="color:#94a3b8;font-size:11px">vs sprint anterior</span></div>
+      <div class="metric-footer">Promedio ambos proyectos · Objetivo: ${m.target} ${m.unit}</div>
+    `;
+    container.appendChild(card);
+  });
+}
+
+// ─── SECTION: MÉTRICAS ───────────────────────────────────────────────────────
+
+function buildMetricas() {
+  const container = document.getElementById('metrics-cards');
+  container.innerHTML = '';
+  // destroy previous charts
+  metrics.forEach((_, i) => destroyChart('mc-' + i));
+
+  metrics.forEach((m, i) => {
+    const s7 = m.history[7];
+    const colorA = semaphoreColor(m, s7.projA);
+    const colorB = semaphoreColor(m, s7.projB);
+    const labelA = semaphoreLabel(m, s7.projA);
+    const labelB = semaphoreLabel(m, s7.projB);
+
+    // S1-S7
+    const filtered = m.history.slice(1);
+    const labels = filtered.map(h => h.sprint);
+    const dataA  = filtered.map(h => h.projA);
+    const dataB  = filtered.map(h => h.projB);
+
+    const card = document.createElement('div');
+    card.className = 'm-card';
+    card.innerHTML = `
+      <div class="m-card-header">
+        <span class="m-card-title">${m.name}</span>
+      </div>
+      <div class="m-card-desc">${m.description}</div>
+      <div class="m-vals">
+        <div class="m-val-item">
+          <span class="m-val-label">
+            <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${COLOR_GREEN}"></span>
+            Leoneta
+            <span class="semaphore" style="background:${colorA};margin-left:2px" title="${labelA}"></span>
+          </span>
+          <span class="m-val-num" style="color:${colorA}">${fmtVal(s7.projA)} <span style="font-size:12px;color:#94a3b8">${m.unit}</span></span>
+        </div>
+        <div class="m-val-item">
+          <span class="m-val-label">
+            <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${COLOR_CYAN}"></span>
+            Changarritos
+            <span class="semaphore" style="background:${colorB};margin-left:2px" title="${labelB}"></span>
+          </span>
+          <span class="m-val-num" style="color:${colorB}">${fmtVal(s7.projB)} <span style="font-size:12px;color:#94a3b8">${m.unit}</span></span>
+        </div>
+      </div>
+      <div class="m-chart-wrap"><canvas id="mc-${i}"></canvas></div>
+      <div class="m-footer"><span>Objetivo: ${m.target} ${m.unit}</span><span>8 sprints</span></div>
+    `;
+    container.appendChild(card);
+
+    requestAnimationFrame(() => {
+      const ctx = document.getElementById('mc-' + i).getContext('2d');
+      chartInstances['mc-' + i] = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels,
+          datasets: [
+            {
+              label: 'Leoneta',
+              data: dataA,
+              borderColor: COLOR_GREEN,
+              backgroundColor: 'rgba(34,197,94,0.08)',
+              tension: 0.3,
+              pointRadius: 3,
+              borderWidth: 2,
+            },
+            {
+              label: 'Changarritos',
+              data: dataB,
+              borderColor: COLOR_CYAN,
+              backgroundColor: 'rgba(6,182,212,0.08)',
+              tension: 0.3,
+              pointRadius: 3,
+              borderWidth: 2,
+            },
+          ],
+        },
+        options: {
+          ...defaultChartOpts,
+          plugins: {
+            ...defaultChartOpts.plugins,
+            legend: { ...defaultChartOpts.plugins.legend, position: 'bottom' },
+          },
+        },
+      });
+    });
+  });
+}
+
+// ─── SECTION: COMPARATIVO ────────────────────────────────────────────────────
+
+function buildComparativo() {
+  ['chart-acum','chart-vel-persona','chart-recursos','chart-deuda'].forEach(destroyChart);
+
+  const sprintLabels = ['S0','S1','S2','S3','S4','S5','S6','S7'];
+
+  // 1. Story Points Acumulados
+  requestAnimationFrame(() => {
+    const ctx = document.getElementById('chart-acum').getContext('2d');
+    chartInstances['chart-acum'] = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: sprintLabels,
+        datasets: [
+          {
+            label: 'Leoneta',
+            data: [10,30,59,85,116,145,168,186],
+            borderColor: COLOR_GREEN,
+            backgroundColor: 'rgba(34,197,94,0.1)',
+            tension: 0.3, pointRadius: 4, borderWidth: 2, fill: true,
+          },
+          {
+            label: 'Changarritos',
+            data: [4,9,19,27,33,41,52,57],
+            borderColor: COLOR_CYAN,
+            backgroundColor: 'rgba(6,182,212,0.1)',
+            tension: 0.3, pointRadius: 4, borderWidth: 2, fill: true,
+          },
+        ],
+      },
+      options: defaultChartOpts,
+    });
+  });
+
+  // 2. Velocidad por persona
+  requestAnimationFrame(() => {
+    const ctx = document.getElementById('chart-vel-persona').getContext('2d');
+    chartInstances['chart-vel-persona'] = new Chart(ctx, {
+      type: 'bar',
+      data: {
+        labels: sprintLabels,
+        datasets: [
+          {
+            label: 'Leoneta /5 personas',
+            data: [2, 4, 5.8, 5.2, 6.2, 5.8, 4.6, 3.6],
+            backgroundColor: 'rgba(34,197,94,0.7)',
+            borderRadius: 4,
+          },
+          {
+            label: 'Changarritos /1 persona',
+            data: [4, 5, 10, 8, 6, 8, 11, 5],
+            backgroundColor: 'rgba(6,182,212,0.7)',
+            borderRadius: 4,
+          },
+        ],
+      },
+      options: { ...defaultChartOpts, scales: { ...defaultChartOpts.scales, x: { ...defaultChartOpts.scales.x, stacked: false }, y: { ...defaultChartOpts.scales.y } } },
+    });
+  });
+
+  // 3. Consumo horas/tarjeta
+  requestAnimationFrame(() => {
+    const ctx = document.getElementById('chart-recursos').getContext('2d');
+    const dataA = resourceConsumption.map(r => parseFloat((r.projA / r.cardsA).toFixed(1)));
+    const dataB = resourceConsumption.map(r => parseFloat((r.projB / r.cardsB).toFixed(1)));
+    chartInstances['chart-recursos'] = new Chart(ctx, {
+      type: 'bar',
+      data: {
+        labels: sprintLabels,
+        datasets: [
+          {
+            label: 'Leoneta (hrs/tarjeta)',
+            data: dataA,
+            backgroundColor: 'rgba(34,197,94,0.7)',
+            borderRadius: 4,
+          },
+          {
+            label: 'Changarritos (hrs/tarjeta)',
+            data: dataB,
+            backgroundColor: 'rgba(6,182,212,0.7)',
+            borderRadius: 4,
+          },
+        ],
+      },
+      options: defaultChartOpts,
+    });
+  });
+
+  // 4. Deuda técnica
+  requestAnimationFrame(() => {
+    const ctx = document.getElementById('chart-deuda').getContext('2d');
+    chartInstances['chart-deuda'] = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: sprintLabels,
+        datasets: [
+          {
+            label: 'Leoneta',
+            data: technicalDebt.map(d => d.projA),
+            borderColor: COLOR_GREEN,
+            backgroundColor: 'rgba(34,197,94,0.1)',
+            tension: 0.3, pointRadius: 4, borderWidth: 2, fill: true,
+          },
+          {
+            label: 'Changarritos',
+            data: technicalDebt.map(d => d.projB),
+            borderColor: COLOR_CYAN,
+            backgroundColor: 'rgba(6,182,212,0.1)',
+            tension: 0.3, pointRadius: 4, borderWidth: 2, fill: true,
+          },
+        ],
+      },
+      options: defaultChartOpts,
+    });
+  });
+}
+
+// ─── SECTION: ANÁLISIS ───────────────────────────────────────────────────────
+
+function buildAnalisis() {
+  const container = document.getElementById('qa-container');
+  container.innerHTML = '';
+  qaData.forEach((item, i) => {
+    const card = document.createElement('div');
+    card.className = 'qa-card';
+    card.innerHTML = `
+      <div class="qa-question" onclick="toggleQA(this.parentElement)">
+        <span class="q-num">${i + 1}</span>
+        <span class="q-text">${item.q}</span>
+        <svg class="qa-chevron" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+      </div>
+      <div class="qa-answer">${item.a}</div>
+    `;
+    container.appendChild(card);
+  });
+}
+
+function toggleQA(card) {
+  card.classList.toggle('open');
+}
+
+// ─── SECTION: CONCLUSIONES ───────────────────────────────────────────────────
+
+function buildConclusiones() {
+  const container = document.getElementById('concl-grid');
+  container.innerHTML = '';
+  const initials = name => name.split(' ').slice(0,2).map(w => w[0]).join('').toUpperCase();
+  const projColor = p => p === 'leoneta' ? COLOR_GREEN : COLOR_CYAN;
+  memberConclusions.forEach(m => {
+    const card = document.createElement('div');
+    card.className = 'concl-card';
+    card.innerHTML = `
+      <div class="concl-header">
+        <div class="concl-avatar" style="color:${projColor(m.project)}">${initials(m.name)}</div>
+        <div>
+          <div class="concl-name">${m.name}</div>
+          <div class="concl-role" style="color:${projColor(m.project)}">${m.role} · ${m.project === 'leoneta' ? 'Leoneta' : 'Changarritos'}</div>
+        </div>
+      </div>
+      <div class="concl-text">${m.conclusion}</div>
+    `;
+    container.appendChild(card);
+  });
+}
+
+// ─── NAVIGATION ──────────────────────────────────────────────────────────────
+
+const sectionBuilders = {
+  resumen:      buildResumen,
+  metricas:     buildMetricas,
+  comparativo:  buildComparativo,
+  analisis:     buildAnalisis,
+  conclusiones: buildConclusiones,
+};
+
+let currentSection = 'resumen';
+
+function navigate(sectionId, linkEl) {
+  document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+  document.querySelectorAll('nav a').forEach(a => a.classList.remove('active'));
+  document.getElementById('section-' + sectionId).classList.add('active');
+  linkEl.classList.add('active');
+  currentSection = sectionId;
+  if (sectionBuilders[sectionId]) sectionBuilders[sectionId]();
+  // close sidebar on mobile
+  if (window.innerWidth < 600) {
+    document.getElementById('sidebar').classList.remove('open');
+  }
+  return false;
+}
+
+function toggleSidebar() {
+  const sidebar = document.getElementById('sidebar');
+  const main = document.getElementById('main');
+  if (window.innerWidth < 600) {
+    sidebar.classList.toggle('open');
+  } else {
+    sidebar.classList.toggle('collapsed');
+    main.classList.toggle('full');
+  }
+}
+
+// ─── INIT ────────────────────────────────────────────────────────────────────
+
+buildResumen();
+</script>
+</body>
+</html>
